@@ -15,41 +15,45 @@ Generic Telegram message. Inputs: `bot-token`, `chat-id`, `message` (HTML),
 optional `thread-id` and `link-text` (link to the run, default `Report`).
 Skips quietly when token or chat id are empty.
 
-## `go-mod-tidy.yml` (reusable workflow)
+## `renovate.yml` (reusable workflow)
 
-Runs `go mod tidy` in every `go.mod` and pushes a commit to the Renovate PR.
-For Go monorepos where a core module is consumed via `replace`: Renovate only
-tidies the module it updates. Runs only for same-repo PRs opened by `actor`
-(default `renovate[bot]`). The caller must use `pull_request_target` and grant
-`contents: write`.
+Self-hosted Renovate, run with `npx` on the runner (not in Docker) so
+`postUpgradeTasks` can use toolchains installed by the workflow, for example Go
+for `go mod tidy` across a monorepo. The caller owns the triggers.
 
-Inputs: `go-version-file` (default `go.mod`), `actor`, `commit-message`.
-Optional secret `token`: pushes with the default `GITHUB_TOKEN` do not retrigger
-CI, so pass a GitHub App token or fine-grained PAT if checks must run on the
-tidy commit. Pair it with `gitIgnoredAuthors` in `renovate.json` (see below).
+Inputs: `renovate-version` (default `44`), `go-version-file` (empty skips Go),
+`allowed-post-upgrade-commands` (JSON array of regexes), `log-level`.
+Secret `token` (required): GitHub App token or PAT with contents, pull requests,
+issues and workflows write. Disable the Mend Renovate app on the repo.
 
 ```yaml
-name: Renovate Go tidy
+name: Renovate
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
-    paths: ["**/go.mod", "**/go.sum"]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+  issues:
+    types: [edited]          # Dependency Dashboard checkboxes
+  pull_request:
+    types: [edited]          # rebase/retry checkbox in Renovate PRs
 
-permissions:
-  contents: write
+concurrency:
+  group: renovate
+  cancel-in-progress: false
 
 jobs:
-  tidy:
-    uses: petretiandrea/github-actions/.github/workflows/go-mod-tidy.yml@v1
+  renovate:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.issue.title == 'Dependency Dashboard' && github.actor != 'renovate[bot]') ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && github.actor != 'renovate[bot]')
+    uses: petretiandrea/github-actions/.github/workflows/renovate.yml@v1
     with:
       go-version-file: core/go.mod
+      allowed-post-upgrade-commands: '["^\\./scripts/go-tidy-all\\.sh$"]'
     secrets:
-      token: ${{ secrets.RENOVATE_TIDY_TOKEN }} # optional
+      token: ${{ secrets.RENOVATE_TOKEN }}
 ```
-
-Renovate stops rebasing a PR that has commits from other authors. Add
-`"gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"]`
-to `renovate.json` so the tidy commit does not block rebases.
 
 ## Example
 
