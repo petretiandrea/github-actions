@@ -1,0 +1,78 @@
+name: Go mod tidy (reusable)
+
+# Runs `go mod tidy` in every Go module and pushes the result to a Renovate PR.
+# Needed in monorepos where one module (a core library) is consumed by others via
+# `replace`: Renovate only tidies the module it updates, so dependants go stale.
+#
+# The caller owns the trigger. Use `pull_request_target` (so the token can push)
+# and grant `contents: write`. The job refuses anything that is not a same-repo
+# PR opened by Renovate, so forks never get write access.
+on:
+  workflow_call:
+    inputs:
+      go-version-file:
+        description: go.mod file (relative to the repo root) that selects the Go version.
+        type: string
+        default: go.mod
+      actor:
+        description: Only run for PRs opened by this actor.
+        type: string
+        default: renovate[bot]
+      commit-message:
+        type: string
+        default: "chore(deps): tidy Go modules"
+    secrets:
+      token:
+        description: >-
+          Token used to push. Pushes made with the default GITHUB_TOKEN do not
+          retrigger workflows; pass a GitHub App token or fine-grained PAT if CI
+          must run on the tidy commit.
+        required: false
+
+jobs:
+  tidy:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.actor == inputs.actor &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          token: ${{ secrets.token || github.token }}
+          persist-credentials: true
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+
+      - name: Tidy every module
+        shell: bash
+        run: |
+          find . -name go.mod -not -path '*/vendor/*' -print0 | sort -z |
+          while IFS= read -r -d '' mod; do
+            dir="$(dirname "$mod")"
+            echo "::group::go mod tidy $dir"
+            (cd "$dir" && go mod tidy)
+            echo "::endgroup::"
+          done
+
+      - name: Commit and push
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          MESSAGE: ${{ inputs.commit-message }}
+        run: |
+          git add -- '*go.mod' '*go.sum'
+          if git diff --cached --quiet; then
+            echo "Nothing to tidy."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "$MESSAGE"
+          git push origin "HEAD:refs/heads/$HEAD_REF"

@@ -15,6 +15,42 @@ Generic Telegram message. Inputs: `bot-token`, `chat-id`, `message` (HTML),
 optional `thread-id` and `link-text` (link to the run, default `Report`).
 Skips quietly when token or chat id are empty.
 
+## `go-mod-tidy.yml` (reusable workflow)
+
+Runs `go mod tidy` in every `go.mod` and pushes a commit to the Renovate PR.
+For Go monorepos where a core module is consumed via `replace`: Renovate only
+tidies the module it updates. Runs only for same-repo PRs opened by `actor`
+(default `renovate[bot]`). The caller must use `pull_request_target` and grant
+`contents: write`.
+
+Inputs: `go-version-file` (default `go.mod`), `actor`, `commit-message`.
+Optional secret `token`: pushes with the default `GITHUB_TOKEN` do not retrigger
+CI, so pass a GitHub App token or fine-grained PAT if checks must run on the
+tidy commit. Pair it with `gitIgnoredAuthors` in `renovate.json` (see below).
+
+```yaml
+name: Renovate Go tidy
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    paths: ["**/go.mod", "**/go.sum"]
+
+permissions:
+  contents: write
+
+jobs:
+  tidy:
+    uses: petretiandrea/github-actions/.github/workflows/go-mod-tidy.yml@v1
+    with:
+      go-version-file: core/go.mod
+    secrets:
+      token: ${{ secrets.RENOVATE_TIDY_TOKEN }} # optional
+```
+
+Renovate stops rebasing a PR that has commits from other authors. Add
+`"gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"]`
+to `renovate.json` so the tidy commit does not block rebases.
+
 ## Example
 
 ```yaml
