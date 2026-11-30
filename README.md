@@ -6,6 +6,8 @@ Reusable GitHub Actions workflows.
 
 Trivy scan for Kubernetes/Helm misconfigurations and secrets. Reports in the run
 summary and as a PR comment. Outputs: `total`, `critical`, `outcome`.
+On non-PR runs it also uploads the JSON report (including dependency CVEs) as the
+`trivy-report` artifact, read by the repo-health dashboard.
 
 Inputs: `scan-ref` (default `.`), `severity` (default `HIGH,CRITICAL`).
 
@@ -41,12 +43,12 @@ jobs:
       - uses: petretiandrea/github-actions/telegram-notify@v1
         with:
           bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          chat-id: ${{ secrets.TELEGRAM_CHAT_ID }}
-          thread-id: ${{ secrets.TELEGRAM_THREAD_ID }}
+          chat-id: ${{ vars.TELEGRAM_CHAT_ID }}
+          thread-id: ${{ vars.TELEGRAM_THREAD_ID }}
           message: >-
             ${{ needs.trivy.outputs.outcome == 'success'
             && format('🔐 <b>Trivy</b> {0}: {1} findings ({2} critical)', github.repository, needs.trivy.outputs.total, needs.trivy.outputs.critical)
             || format('⚠️ <b>Trivy</b> {0}: scan did not complete', github.repository) }}
 ```
 
-Secrets are set per repository or per organization.
+`TELEGRAM_BOT_TOKEN` is a secret; chat and thread ids are variables.

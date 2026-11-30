@@ -2,7 +2,8 @@ name: Trivy scan (reusable)
 
 # Scans a repository for Kubernetes/Helm misconfigurations and secrets and
 # reports in the run summary and as a pull request comment. Notifications are
-# separate: use the outputs with the `telegram-notify` action.
+# separate: use the outputs with the `telegram-notify` action. On non-PR runs
+# a JSON report is also uploaded as the `trivy-report` artifact.
 on:
   workflow_call:
     inputs:
@@ -90,6 +91,32 @@ jobs:
           output: trivy-report.md
           hide-progress: true
           exit-code: '0'
+
+      # Machine-readable report for dashboards (repo-health reads the newest
+      # `trivy-report` artifact). It also scans dependencies for known CVEs.
+      # Never uploaded from pull requests, so it always reflects the default branch.
+      - name: Run Trivy (JSON for dashboards)
+        id: trivy-json
+        if: github.event_name != 'pull_request' && steps.trivy.outcome == 'success'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.scan-ref }}
+          scanners: vuln,misconfig,secret
+          severity: ${{ inputs.severity }}
+          format: json
+          output: trivy-report.json
+          hide-progress: true
+          exit-code: '0'
+
+      - name: Upload report artifact
+        if: steps.trivy-json.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-report
+          path: trivy-report.json
+          retention-days: 30
 
       - name: Build report
         id: report
